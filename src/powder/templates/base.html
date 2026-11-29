@@ -45,13 +45,13 @@
 <body>
 <header>
   <h1>❄️ Powder Forecast</h1>
-  <p>Powder-day probabilities (≥ {{ threshold|round(0)|int }}" in 24h) from four weather models, graded against snow sensors.</p>
+  <p>Powder-day probabilities (≥ {{ threshold_label }} in 24h) from four weather models, graded against snow sensors.</p>
   <nav>
     <a href="index.html" class="{% block nav_fc %}{% endblock %}">Forecast</a>
     <a href="track-record.html" class="{% block nav_tr %}{% endblock %}">Track record</a>
   </nav>
 </header>
 <main>{% block main %}{% endblock %}</main>
-<footer>Built {{ built }} · Data: Open-Meteo, NRCS SNOTEL, CA CDEC · Experimental, not a safety forecast.</footer>
+<footer>Built {{ built }} · Data: Open-Meteo, NRCS SNOTEL, CA CDEC, WSL Institute for Snow and Avalanche Research SLF (CC BY 4.0) · Experimental, not a safety or avalanche forecast.</footer>
 </body>
 </html>

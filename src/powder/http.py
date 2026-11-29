@@ -11,10 +11,10 @@ USER_AGENT = "powder-forecast/0.1 (research project)"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
-def get_json(
+def get(
     url: str, params: dict[str, Any] | None = None, *, retries: int = 4, timeout: float = 90.0
-) -> Any:
-    """GET a URL and decode JSON, retrying with exponential backoff on transient errors."""
+) -> requests.Response:
+    """GET a URL, retrying with exponential backoff on transient errors."""
     last_error: Exception | None = None
     for attempt in range(retries):
         try:
@@ -24,7 +24,7 @@ def get_json(
             if resp.status_code in RETRY_STATUSES:
                 raise requests.HTTPError(f"{resp.status_code} from {resp.url}", response=resp)
             resp.raise_for_status()
-            return resp.json()
+            return resp
         except (requests.ConnectionError, requests.Timeout, requests.HTTPError) as e:
             status = getattr(getattr(e, "response", None), "status_code", None)
             if status is not None and status not in RETRY_STATUSES:
@@ -32,3 +32,11 @@ def get_json(
             last_error = e
             time.sleep(2**attempt)
     raise RuntimeError(f"GET failed after {retries} attempts: {url}") from last_error
+
+
+def get_json(url: str, params: dict[str, Any] | None = None, **kw) -> Any:
+    return get(url, params, **kw).json()
+
+
+def get_bytes(url: str, params: dict[str, Any] | None = None, **kw) -> bytes:
+    return get(url, params, **kw).content

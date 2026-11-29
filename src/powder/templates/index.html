@@ -2,9 +2,9 @@
 {% block nav_fc %}active{% endblock %}
 {% block main %}
 <p class="note">
-  <b>Powder chance</b> is the v2 model's probability of ≥ {{ threshold|round(0)|int }}" in 24h at the resort's
+  <b>Powder chance</b> is the v2 model's probability of ≥ {{ threshold_label }} in 24h at the resort's
   snow sensor, learned from how four weather models have performed against what actually fell. Model columns
-  show each weather model's raw snowfall forecast (inches). Days marked ❄️ would trigger a powder-watch alert
+  show each weather model's raw snowfall forecast (inches for US resorts, cm for Swiss). Days marked ❄️ would trigger a powder-watch alert
   (≥ {{ (alert_threshold * 100)|round|int }}%). <a href="track-record.html">How accurate is this?</a>
 </p>
 {% if not resorts %}
@@ -13,9 +13,9 @@
 {% for r in resorts %}
 <div class="card">
   <h2>{{ r.name }}</h2>
-  <p class="sub">Sensor: {{ r.station }} ({{ "{:,}".format(r.elevation_ft) }} ft) · updated {{ r.updated }}</p>
+  <p class="sub">Sensor: {{ r.station }} ({{ r.elevation }}) · updated {{ r.updated }}</p>
   <table>
-    <thead><tr><th>Day</th><th>Powder chance</th>{% for m in models %}<th>{{ m }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>Day</th><th>Powder chance</th>{% for m in models %}<th>{{ m }} ({{ r.unit }})</th>{% endfor %}</tr></thead>
     <tbody>
     {% for d in r.days %}
       <tr>

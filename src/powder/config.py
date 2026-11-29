@@ -33,6 +33,11 @@ class Resort:
     name: str
     timezone: str
     station: Station
+    units: str = "imperial"  # "imperial" (inches) or "metric" (cm) for display only
+
+    @property
+    def metric(self) -> bool:
+        return self.units == "metric"
 
 
 @dataclass(frozen=True)
@@ -59,6 +64,12 @@ class Config:
         raise KeyError(f"Unknown resort: {resort_id}")
 
 
+def _elevation_ft(station: dict) -> float:
+    if "elevation_ft" in station:
+        return float(station["elevation_ft"])
+    return float(station["elevation_m"]) * FT_PER_M
+
+
 def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
     raw = yaml.safe_load(Path(path).read_text())
     s = raw["settings"]
@@ -83,8 +94,9 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
                 name=r["station"]["name"],
                 lat=float(r["station"]["lat"]),
                 lon=float(r["station"]["lon"]),
-                elevation_ft=float(r["station"]["elevation_ft"]),
+                elevation_ft=_elevation_ft(r["station"]),
             ),
+            units=r.get("units", "imperial"),
         )
         for r in raw["resorts"]
     )

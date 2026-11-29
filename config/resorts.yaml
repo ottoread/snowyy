@@ -84,3 +84,41 @@ resorts:
       lat: 43.51687
       lon: -110.91258
       elevation_ft: 8170
+
+  # --- Jungfrau region, Switzerland. Truth: SLF IMIS automatic stations at ski-area
+  # height (CC BY 4.0, data: WSL Institute for Snow and Avalanche Research SLF).
+  - id: wengen
+    name: Wengen–Männlichen
+    timezone: Europe/Zurich
+    units: metric
+    station:
+      network: slf
+      id: MAE2
+      name: Itramen (Männlichen)
+      lat: 46.6186488
+      lon: 7.9435418
+      elevation_m: 2162
+
+  - id: murren
+    name: Mürren–Schilthorn
+    timezone: Europe/Zurich
+    units: metric
+    station:
+      network: slf
+      id: SCH2
+      name: Türliboden (Schilthorn)
+      lat: 46.5769160
+      lon: 7.8347323
+      elevation_m: 2332
+
+  - id: grindelwald
+    name: Grindelwald First
+    timezone: Europe/Zurich
+    units: metric
+    station:
+      network: slf
+      id: FIR2
+      name: Schmidigen-Bidmeren (First)
+      lat: 46.6687768
+      lon: 8.0644031
+      elevation_m: 2111

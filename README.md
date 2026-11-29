@@ -24,11 +24,15 @@ Brier skill score vs. climatology (higher is better):
 
 | Days ahead | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|
-| Model vote (v1 baseline) | 0.41 | 0.32 | 0.28 | 0.22 | 0.23 |
-| **Logistic regression (v2)** | **0.48** | **0.49** | **0.41** | **0.40** | **0.33** |
+| Model vote (v1 baseline) | 0.42 | 0.33 | 0.29 | 0.24 | 0.20 |
+| **Logistic regression (v2)** | **0.50** | **0.48** | **0.44** | **0.40** | **0.31** |
 
-The gain is statistically significant at every lead time (paired week-block bootstrap, 90% CI).
+8 resorts (5 US, 3 Swiss), 164 powder days at 1-day lead. The gain is statistically significant
+at every lead time (paired week-block bootstrap, 90% CI).
 The 4-day-ahead v2 forecast is about as skilful as the 1-day-ahead baseline.
+
+Ground truth (sensor depth gain) undercounts real snowfall by ~28% (`powder validate-truth`,
+21 winters against a manual snowboard), so "6 inches" here is really about 8 inches of fresh snow.
 
 ## Resorts
 
@@ -39,6 +43,11 @@ The 4-day-ahead v2 forecast is about as skilful as the 1-day-ahead baseline.
 | Kirkwood | CDEC Caples Lake (CAP) | 7,920 ft |
 | Snowbird | SNOTEL Snowbird (766) | 9,170 ft |
 | Jackson Hole | SNOTEL Phillips Bench (689) | 8,170 ft |
+| Wengen–Männlichen 🇨🇭 | SLF IMIS Itramen (MAE2) | 2,162 m |
+| Mürren–Schilthorn 🇨🇭 | SLF IMIS Türliboden (SCH2) | 2,332 m |
+| Grindelwald First 🇨🇭 | SLF IMIS Schmidigen-Bidmeren (FIR2) | 2,111 m |
+
+Swiss data: WSL Institute for Snow and Avalanche Research SLF, CC BY 4.0.
 
 ## Quick start
 
@@ -51,6 +60,7 @@ uv run powder -v backfill-forecasts    # archived model runs since the backtest 
 uv run powder check-alignment          # sanity check: which day each sensor reading belongs to
 uv run powder score                    # walk-forward backtest scorecard
 uv run powder explain                  # what the v2 model learned
+uv run powder validate-truth           # depth-gain vs manual snowboard (Grindelwald)
 uv run powder ingest-live              # today's 7-day forecast
 uv run powder build-site               # writes site/index.html and site/track-record.html
 uv run powder alert --dry-run          # show the powder-watch alerts that would go out
@@ -73,12 +83,13 @@ Keep the URL out of the repo: anyone who has it can post to your channel.
 
 ```
 config/resorts.yaml       resorts, truth stations, threshold, models
-src/powder/sources/       Open-Meteo, SNOTEL and CDEC clients
+src/powder/sources/       Open-Meteo, SNOTEL, CDEC and SLF clients
 src/powder/truth.py       sensor depth -> daily new snow
 src/powder/scoring.py     baselines, Brier skill, reliability, block bootstrap
 src/powder/model.py       v2 features, logistic regression, walk-forward
 src/powder/live.py        v2 applied to today's forecasts
 src/powder/alerts.py      Discord powder-watch alerts
+src/powder/validate.py    measures how much depth gain undercounts snowfall
 src/powder/site.py        static site generator (templates/)
 tests/                    offline unit tests (pytest)
 ```

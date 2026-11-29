@@ -13,7 +13,7 @@ from pathlib import Path
 import pandas as pd
 from jinja2 import Environment, PackageLoader, select_autoescape
 
-from powder import live, model, scoring
+from powder import live, model, scoring, units
 from powder.config import Config
 
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"
@@ -62,10 +62,13 @@ def _live_forecasts(con, cfg: Config) -> list[dict]:
             {
                 "date": pd.Timestamp(r["target_date"]).strftime("%a %-d %b"),
                 "models": {
-                    MODEL_LABELS.get(m, m): round(float(r[m]), 1) for m in cfg.settings.models
+                    MODEL_LABELS.get(m, m): units.snow_value(float(r[m]), resort.metric)
+                    for m in cfg.settings.models
                 },
                 "p": float(r["p_powder"]),
-                "alert": float(r["p_powder"]) >= cfg.settings.alert_threshold,
+                # Same rule as alerts.pending: no alerts for today.
+                "alert": float(r["p_powder"]) >= cfg.settings.alert_threshold
+                and r["lead_days"] >= 1,
             }
             for _, r in g.iterrows()
         ]
@@ -73,7 +76,8 @@ def _live_forecasts(con, cfg: Config) -> list[dict]:
             {
                 "name": resort.name,
                 "station": resort.station.name,
-                "elevation_ft": int(resort.station.elevation_ft),
+                "elevation": units.elevation(resort.station.elevation_ft, resort.metric),
+                "unit": "cm" if resort.metric else "in",
                 "days": days,
                 "updated": str(updated.get(resort.id, ""))[:16],
             }
@@ -139,6 +143,10 @@ def build(con, cfg: Config, out_dir: Path = SITE_DIR) -> Path:
 
     common = {
         "threshold": cfg.settings.powder_threshold_in,
+        "threshold_label": (
+            f"{units.threshold(cfg.settings.powder_threshold_in, False)} "
+            f"({units.threshold(cfg.settings.powder_threshold_in, True)})"
+        ),
         "alert_threshold": cfg.settings.alert_threshold,
         "built": date.today().isoformat(),
         "models": [MODEL_LABELS.get(m, m) for m in cfg.settings.models],

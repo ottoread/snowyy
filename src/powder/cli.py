@@ -34,6 +34,9 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("ingest-live", help="today's 7-day forecast from every model")
     sub.add_parser("check-alignment", help="test which day each sensor reading belongs to")
     sub.add_parser("score", help="backtest and print scores")
+    sub.add_parser(
+        "validate-truth", help="measure depth-gain undercount vs a manual snowboard (0.4 MB)"
+    )
     sub.add_parser("explain", help="fit v2 on all data and print what it learned")
     sub.add_parser("build-site", help="render the static site into site/")
     al = sub.add_parser("alert", help="send Discord powder-watch alerts for live forecasts")
@@ -67,6 +70,10 @@ def main(argv: list[str] | None = None) -> None:
         from powder import scoring
 
         print(scoring.text_summary(scoring.run_backtest(con, cfg)))
+    elif args.cmd == "validate-truth":
+        from powder import validate
+
+        print(validate.text(validate.run(con, cfg), cfg.settings.powder_threshold_in))
     elif args.cmd == "explain":
         from powder import model, scoring
 

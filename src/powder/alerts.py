@@ -20,6 +20,7 @@ from datetime import date
 import pandas as pd
 import requests
 
+from powder import units
 from powder.config import Config
 
 WEBHOOK_ENV = "POWDER_DISCORD_WEBHOOK"
@@ -44,14 +45,17 @@ class Alert:
     p_powder: float
     previous_p: float | None
     inches: dict[str, float]
+    threshold_in: float = 6.0
+    metric: bool = False
 
     def message(self) -> str:
         day = pd.Timestamp(self.target_date).strftime("%a %-d %b")
         pct = round(self.p_powder * 100)
-        head = f'❄️ **Powder watch: {self.resort_name}, {day}**: {pct}% chance of 6"+'
+        thr = units.threshold(self.threshold_in, self.metric)
+        head = f"❄️ **Powder watch: {self.resort_name}, {day}**: {pct}% chance of {thr}+"
         if self.previous_p is not None:
             head += f" (up from {round(self.previous_p * 100)}%)"
-        models = ", ".join(f'{k} {v:.1f}"' for k, v in self.inches.items())
+        models = ", ".join(f"{k} {units.snow(v, self.metric)}" for k, v in self.inches.items())
         return f"{head}\nModel snowfall: {models}"
 
 
@@ -64,7 +68,7 @@ def pending(con, cfg: Config, live: pd.DataFrame) -> list[Alert]:
     last = {
         (r.resort_id, pd.Timestamp(r.target_date).date()): r.p_powder for r in sent.itertuples()
     }
-    names = {r.id: r.name for r in cfg.resorts}
+    resorts = {r.id: r for r in cfg.resorts}
     out = []
     # Lead >= 1 only: an alert about today arrives after the snow has started falling.
     hot = live[(live["p_powder"] >= cfg.settings.alert_threshold) & (live["lead_days"] >= 1)]
@@ -77,11 +81,13 @@ def pending(con, cfg: Config, live: pd.DataFrame) -> list[Alert]:
         out.append(
             Alert(
                 row.resort_id,
-                names.get(row.resort_id, row.resort_id),
+                resorts[row.resort_id].name,
                 d,
                 float(row.p_powder),
                 prev,
                 inches,
+                cfg.settings.powder_threshold_in,
+                resorts[row.resort_id].metric,
             )
         )
     return out

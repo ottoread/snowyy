@@ -10,7 +10,7 @@ import pandas as pd
 
 from powder import db
 from powder.config import Config, Resort
-from powder.sources import cdec, openmeteo, snotel
+from powder.sources import cdec, openmeteo, slf, snotel
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +84,15 @@ def fetch_observations(resort: Resort, start: date, end: date) -> pd.DataFrame:
         df = snotel.parse(snotel.fetch(st.id, start, end))
     elif st.network == "cdec":
         df = cdec.parse(cdec.fetch(st.id, start, end))
+    elif st.network == "slf":
+        # The live API only covers 7 days; older days come from the history file.
+        live = slf.parse_live(slf.fetch_live(st.id), resort.timezone)
+        if start >= date.today() - timedelta(days=6):
+            df = live
+        else:
+            hist = slf.parse_history(slf.fetch_history(st.id), resort.timezone)
+            df = pd.concat([hist, live]).drop_duplicates("obs_date", keep="last")
+        df = df[(df["obs_date"] >= start) & (df["obs_date"] <= end)]
     else:
         raise ValueError(f"Unknown station network: {st.network}")
     return df.assign(resort_id=resort.id, station_id=st.id)

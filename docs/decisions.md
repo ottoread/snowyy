@@ -147,3 +147,39 @@ CIs would count the shared luck twice and could miss a real difference.
   as the data grows.
 - Today (lead 0) and day 6 are clamped to leads 1 and 5 for live forecasts rather than
   extrapolating.
+
+---
+
+# Jungfrau region
+
+## D16: Three Swiss resorts, scored against SLF automatic stations at ski height
+**Chosen:** Wengen–Männlichen (IMIS MAE2, 2,162 m), Mürren–Schilthorn (SCH2, 2,332 m) and
+Grindelwald First (FIR2, 2,111 m). Data from the WSL Institute for Snow and Avalanche Research
+SLF, CC BY 4.0 (free, including commercial use, with visible attribution, which is in the site footer).
+**Considered:** The manual study plots (better measurement, but Wengen's is in the village at
+1,280 m, where it often rains while it snows on the slopes).
+**How:** IMIS logs snow height every 30 minutes. We take the median of readings within ±1 h of
+local midnight as the start-of-day depth. That gives the same midnight-to-midnight day as the
+US resorts, and the median ignores single ultrasonic glitches. `check-alignment` confirms
+offset 1 (r = 0.77–0.87).
+**Data:** 30-minute history since 1994 (~127 MB of CSV, downloaded once). The live API only
+serves the last 7 days, which is what the daily update uses. SCH2 vanished from the live feed,
+and its data stops on 2026-09-30, so Mürren has no current truth this winter. The code falls back
+to the history file and logs a warning.
+**Display:** Stored and modelled in inches; shown in cm for the Swiss resorts (`units: metric`).
+**Result (walk-forward, leads 1–2):** Grindelwald BSS +0.54, Mürren +0.52 (similar to the best US
+resorts), Wengen only +0.20 (11 powder days; needs investigation). Adding them improved the
+pooled model overall: day-1 BSS 0.48 → 0.50, and the gain over the vote is now clearly significant
+at every lead (day 1: +0.09 [+0.04, +0.13]).
+
+## D17: Depth gain undercounts real snowfall by ~28% (measured)
+**Check:** `powder validate-truth` compares 21 winters of the Grindel manual snowboard
+(1,950 m) with First's automatic depth gain (2,111 m, 1.2 km away).
+**Result:** The automatic winter total is a median **72%** of the manual total (range 59–87%), even
+though the automatic station is 160 m higher. On manual 6"+ days, depth gain also shows 6"+ only
+**55%** of the time. 3-day totals correlate at 0.88, so the timing agrees and the size is what's lost.
+**What it means:** Our "powder day" (≥ 6" of depth gain) is really about "≥ 8" of fresh snow". The
+comparisons between methods are still fair, since all face the same truth, but the label overstates
+how often 6" falls. **Open decision:** keep it (strict and simple), or lower the depth-gain threshold
+to ~4.3" so it means "6 inches of real snowfall". That would change the target, so every result
+would have to be rerun.

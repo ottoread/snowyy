@@ -27,7 +27,8 @@ MAX_PLAUSIBLE_GAIN_IN = 48.0
 #   snotel = 0: the value stamped D behaves like an end-of-day reading (it already
 #            includes D's snow), so day D = reading(D) - reading(D-1).
 # Getting this wrong shifts every outcome by a day and makes good forecasts look useless.
-NETWORK_ALIGN_OFFSET = {"cdec": 1, "snotel": 0}
+#   slf    = 1: we build start-of-day depth ourselves from 30-minute readings (sources/slf).
+NETWORK_ALIGN_OFFSET = {"cdec": 1, "snotel": 0, "slf": 1}
 
 
 def new_snow(obs: pd.DataFrame, align_offset: int = 1) -> pd.DataFrame:

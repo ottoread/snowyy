@@ -1,0 +1,80 @@
+# Resorts and the snow sensor ("truth station") each one is scored against.
+#
+# Forecasts are pulled for the *station's* location and elevation, not the resort's
+# base area, because the station is what we verify against. Comparing a forecast for
+# one point with a measurement at another would add error that isn't the model's fault.
+# See docs/decisions.md (D3).
+
+settings:
+  # A "powder day" is at least this much new snow in 24h (local midnight to midnight).
+  powder_threshold_in: 6.0
+  # Forecast lead times to backtest, in days (1 = forecast made the day before).
+  lead_days: [1, 2, 3, 4, 5]
+  # Weather models from Open-Meteo. Names follow the Open-Meteo `models=` parameter.
+  models:
+    - gfs_seamless     # NOAA GFS (US)
+    - ecmwf_ifs025     # ECMWF IFS (Europe), usually the most skilful global model
+    - icon_seamless    # DWD ICON (Germany)
+    - gem_seamless     # Environment Canada GEM
+  # Open-Meteo's previous-runs host serves both archived runs and the current forecast.
+  # api.open-meteo.com is the usual host if you prefer it and can reach it.
+  openmeteo_base_url: https://previous-runs-api.open-meteo.com/v1/forecast
+  # Seasons used for climatology must end before the backtest starts (no lookahead).
+  climatology_start: "2005-10-01"
+  backtest_start: "2024-11-15"
+
+resorts:
+  - id: mammoth
+    name: Mammoth Mountain
+    timezone: America/Los_Angeles
+    station:
+      network: cdec
+      id: MHP
+      name: Mammoth Pass
+      lat: 37.6124
+      lon: -119.0317
+      elevation_ft: 9300
+
+  - id: palisades
+    name: Palisades Tahoe
+    timezone: America/Los_Angeles
+    station:
+      network: snotel
+      id: "784:CA:SNTL"
+      name: Palisades Tahoe
+      lat: 39.18986
+      lon: -120.26576
+      elevation_ft: 8010
+
+  - id: kirkwood
+    name: Kirkwood
+    timezone: America/Los_Angeles
+    station:
+      network: cdec
+      id: CAP
+      name: Caples Lake
+      lat: 38.710847
+      lon: -120.04166
+      elevation_ft: 7920
+
+  - id: snowbird
+    name: Snowbird
+    timezone: America/Denver
+    station:
+      network: snotel
+      id: "766:UT:SNTL"
+      name: Snowbird
+      lat: 40.56914
+      lon: -111.65852
+      elevation_ft: 9170
+
+  - id: jackson
+    name: Jackson Hole
+    timezone: America/Denver
+    station:
+      network: snotel
+      id: "689:WY:SNTL"
+      name: Phillips Bench
+      lat: 43.51687
+      lon: -110.91258
+      elevation_ft: 8170

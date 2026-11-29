@@ -1,0 +1,40 @@
+[project]
+name = "powder"
+version = "0.1.0"
+description = "Calibrated powder-day probabilities for ski resorts, with a public track record."
+readme = "README.md"
+authors = [
+    { name = "Otto Read", email = "102983926+ottoread@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "duckdb>=1.1",
+    "jinja2>=3.1",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "pyyaml>=6.0",
+    "requests>=2.32",
+]
+
+[project.scripts]
+powder = "powder.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

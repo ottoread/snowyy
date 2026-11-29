@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Powder Forecast{% endblock %}</title>
+<style>
+  :root {
+    --bg: #f6f8fb; --card: #ffffff; --ink: #0f1d2e; --muted: #5b6b7f; --line: #dde3ea;
+    --snow: #2563eb; --snow-soft: #dbe7ff; --deep: #1e3a8a; --good: #15803d; --bad: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0b1220; --card: #111a2b; --ink: #e6edf6; --muted: #93a3b8; --line: #23324a;
+            --snow: #60a5fa; --snow-soft: #1c2c4a; --deep: #bfdbfe; --good: #4ade80; --bad: #f87171; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; }
+  header { padding: 28px 24px 8px; max-width: 1080px; margin: 0 auto; }
+  header h1 { margin: 0; font-size: 26px; letter-spacing: -0.02em; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  nav { margin-top: 14px; display: flex; gap: 18px; }
+  nav a { color: var(--snow); text-decoration: none; font-weight: 600; }
+  nav a.active { color: var(--ink); border-bottom: 2px solid var(--snow); }
+  main { max-width: 1080px; margin: 0 auto; padding: 12px 24px 48px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 18px 20px; margin: 16px 0; }
+  .card h2 { margin: 0 0 4px; font-size: 18px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+       font-weight: 600; }
+  .pos { color: var(--good); font-weight: 600; } .neg { color: var(--bad); }
+  .chip { display: inline-block; min-width: 44px; padding: 2px 8px; border-radius: 999px;
+          font-weight: 700; text-align: center; }
+  .note { color: var(--muted); font-size: 13px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 24px; }
+  canvas { max-height: 340px; }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<header>
+  <h1>❄️ Powder Forecast</h1>
+  <p>Powder-day probabilities (≥ {{ threshold|round(0)|int }}" in 24h) from four weather models, graded against snow sensors.</p>
+  <nav>
+    <a href="index.html" class="{% block nav_fc %}{% endblock %}">Forecast</a>
+    <a href="track-record.html" class="{% block nav_tr %}{% endblock %}">Track record</a>
+  </nav>
+</header>
+<main>{% block main %}{% endblock %}</main>
+<footer>Built {{ built }} · Data: Open-Meteo, NRCS SNOTEL, CA CDEC · Experimental, not a safety forecast.</footer>
+</body>
+</html>

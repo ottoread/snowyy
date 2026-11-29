@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Track record · Powder Forecast{% endblock %}
+{% block nav_tr %}active{% endblock %}
+{% block head %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>{% endblock %}
+{% block main %}
+<div class="card">
+  <h2>How good are these forecasts?</h2>
+  <p class="sub">Backtest from {{ backtest_start }}: {{ n_days }} winter days × {{ resort_count }} resorts,
+    {{ n_events }} powder days measured (lead 1). Each forecast is the one a skier could actually have seen
+    1–5 days ahead.</p>
+  <p class="note"><b>Brier skill score (BSS)</b>: 0 means no better than the historical rate for that
+    resort and month (climatology, {{ clim_start }} until the backtest start). Above 0 is better; 1 is perfect.
+    The shaded band is the 90% confidence interval for the best method (from resampling whole weeks).</p>
+  <canvas id="bss"></canvas>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Reliability: model vote</h2>
+    <p class="sub">When the vote said X%, how often did it really dump? Points on the diagonal = trustworthy.</p>
+    <canvas id="rel"></canvas>
+  </div>
+  <div class="card">
+    <h2>Day-ahead scorecard</h2>
+    <p class="sub">Lead 1 day. POD = share of powder days caught; FAR = share of powder calls that busted.</p>
+    <table>
+      <thead><tr><th>Method</th><th>BSS</th><th>90% CI</th><th>POD</th><th>FAR</th></tr></thead>
+      <tbody>
+      {% for r in lead1 %}
+        <tr><td>{{ r.label }}</td>
+          <td class="{{ 'pos' if r.bss > 0 else 'neg' }}">{{ "%+.2f"|format(r.bss) }}</td>
+          <td>{% if r.method == 'climatology' %}–{% else %}{{ "%+.2f"|format(r.bss_lo) }} … {{ "%+.2f"|format(r.bss_hi) }}{% endif %}</td>
+          <td>{{ "%.2f"|format(r.pod) if r.pod == r.pod else "–" }}</td>
+          <td>{{ "%.2f"|format(r.far) if r.far == r.far else "–" }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
+    <h2>Snowfall amount errors</h2>
+    <p class="sub">Raw model inches minus sensor depth gain. Positive bias = model forecasts more than the sensor sees.</p>
+    <table>
+      <thead><tr><th>Model</th><th>Lead</th><th>MAE (in)</th><th>Bias (in)</th><th>Corr</th></tr></thead>
+      <tbody>
+      {% for r in amounts|sort(attribute='lead_days') if r.lead_days in [1, 3, 5] %}
+        <tr><td>{{ r.model }}</td><td>{{ r.lead_days }}d</td><td>{{ "%.2f"|format(r.mae_in) }}</td>
+          <td>{{ "%+.2f"|format(r.bias_in) }}</td><td>{{ "%.2f"|format(r.corr) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h2>By resort</h2>
+    <p class="sub">BSS for leads 1–2 days combined.</p>
+    <table>
+      <thead><tr><th>Resort</th>{% for c in by_resort_cols if c != 'climatology' %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in by_resort %}
+        <tr><td>{{ r.resort }}</td>
+        {% for c in by_resort_cols if c != 'climatology' %}
+          <td class="{{ 'pos' if r[c] > 0 else 'neg' }}">{{ "%+.2f"|format(r[c]) }}</td>
+        {% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Method notes</h2>
+  <ul class="note">
+    <li><b>Truth</b> = rise in sensor snow depth over the day. It undercounts compared with manual measurements (settling, melt). Raw model inches still come out slightly <i>low</i>, because the fixed 7:1 snow-to-liquid ratio used to convert them is lower than typical mountain snow.</li>
+    <li><b>Yes/no</b> methods say 100% if the model's inches clear the threshold and 0% otherwise. Overconfident by design: this is the baseline that a calibrated model needs to beat.</li>
+    <li><b>Model vote</b> = share of the {{ models|length }} models ({{ models|join(", ") }}) that clear the threshold.</li>
+    <li>Climatology uses only seasons before the backtest (no lookahead).</li>
+  </ul>
+</div>
+
+<script>
+const bss = {{ bss_chart|safe }};
+const rel = {{ rel_chart|safe }};
+const palette = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#64748b"];
+const ink = getComputedStyle(document.documentElement).getPropertyValue("--muted");
+Chart.defaults.color = ink;
+
+const ds = [];
+bss.series.forEach((s, i) => {
+  const c = palette[i % palette.length];
+  ds.push({ label: s.label, data: s.data, borderColor: c, backgroundColor: c, tension: 0.2,
+            borderWidth: i === 0 ? 3 : 1.5 });
+  // Shade the CI of the best method only. Overlapping bands are unreadable;
+  // every method's interval is in the scorecard table.
+  if (i === 0) {
+    ds.push({ label: s.label + " hi", data: s.hi, borderWidth: 0, pointRadius: 0, fill: "+1",
+              backgroundColor: c + "26" });
+    ds.push({ label: s.label + " lo", data: s.lo, borderWidth: 0, pointRadius: 0, fill: false });
+  }
+});
+new Chart(document.getElementById("bss"), {
+  type: "line",
+  data: { labels: bss.leads.map(l => l + " day" + (l > 1 ? "s" : "") + " ahead"), datasets: ds },
+  options: { plugins: { legend: { labels: { filter: it => !/ (hi|lo)$/.test(it.text) } } },
+             scales: { y: { title: { display: true, text: "Brier skill score" },
+                            grid: { color: c => c.tick.value === 0 ? "#888" : "rgba(128,128,128,.15)" } } } }
+});
+
+const relSets = Object.entries(rel).filter(([l]) => ["1", "3", "5"].includes(l)).map(([lead, pts], i) => ({
+  label: lead + "d ahead", data: pts.map(p => ({ x: p.p_mean, y: p.obs_freq, n: p.n })),
+  borderColor: palette[i], backgroundColor: palette[i], showLine: true,
+  pointRadius: pts.map(p => Math.max(3, Math.min(14, Math.sqrt(p.n) / 3)))
+}));
+relSets.push({ label: "perfect", data: [{ x: 0, y: 0 }, { x: 1, y: 1 }], showLine: true,
+               borderDash: [5, 5], borderColor: "#888", pointRadius: 0 });
+new Chart(document.getElementById("rel"), {
+  type: "scatter", data: { datasets: relSets },
+  options: { scales: { x: { min: 0, max: 1, title: { display: true, text: "forecast probability" } },
+                       y: { min: 0, max: 1, title: { display: true, text: "observed frequency" } } },
+             plugins: { tooltip: { callbacks: { label: c => `p=${c.raw.x.toFixed(2)} obs=${c.raw.y.toFixed(2)} (n=${c.raw.n ?? ""})` } } } }
+});
+</script>
+{% endblock %}

@@ -88,3 +88,24 @@ def test_paired_difference_detects_a_better_method():
     r = d.iloc[0]
     assert r["bss_gain"] > 0 and r["lo"] > 0
     assert r["p_a_not_better"] == pytest.approx(0.0)
+
+
+def test_weather_features_only_used_by_weather_model(synthetic_db):
+    con, cfg = synthetic_db
+    wide = scoring.training_table(con, cfg).assign(
+        temp_mean_c=-5.0, temp_precip_c=-8.0, wind_mean_kmh=12.0
+    )
+    x = model.features(wide, cfg)
+    assert set(model.WEATHER_FEATURES) <= set(x.columns)
+    assert not set(model.WEATHER_FEATURES) & set(model.base_columns(x))
+    y, g = wide["outcome"].to_numpy(), model.week_id(wide["target_date"])
+    assert set(model.LogisticForecaster().fit(x, y, g).columns) == set(model.base_columns(x))
+    assert set(model.WEATHER_FEATURES) <= set(model.LogisticForecaster(True).fit(x, y, g).columns)
+
+
+def test_dry_day_temperature_falls_back_to_daily_mean(synthetic_db):
+    con, cfg = synthetic_db
+    wide = scoring.training_table(con, cfg).head(3).copy()
+    wide["temp_mean_c"], wide["temp_precip_c"], wide["wind_mean_kmh"] = -4.0, float("nan"), None
+    x = model.features(wide, cfg)
+    assert (x["temp_precip"] == -4.0).all() and not x["wind"].isna().any()

@@ -97,3 +97,20 @@ def test_cdec_parse_treats_minus_9999_as_missing():
     assert df["obs_date"].tolist() == [date(2025, 2, 1), date(2025, 2, 2)]
     assert df["snow_depth_in"].iloc[0] == 57
     assert pd.isna(df["snow_depth_in"].iloc[1])
+
+
+def test_weather_context_daily():
+    # 2 wet hours at -10 C (5 mm, 15 mm), the rest dry at +2 C; wind 10 then 30 km/h.
+    temp = [-10.0, -10.0] + [2.0] * 22
+    precip = [5.0, 15.0] + [0.0] * 22
+    wind = [10.0] * 12 + [30.0] * 12
+    d = openmeteo.hourly_to_daily(_hours("2025-01-01"), [None] * 24, precip, temp, wind)
+    assert d["temp_precip_c"].iloc[0] == pytest.approx(-10.0)
+    assert d["temp_mean_c"].iloc[0] == pytest.approx((-20 + 44) / 24)
+    assert d["wind_mean_kmh"].iloc[0] == pytest.approx(20.0)
+
+
+def test_dry_day_has_no_precip_temperature():
+    d = openmeteo.hourly_to_daily(_hours("2025-01-01"), [0.0] * 24, [0.0] * 24, [-5.0] * 24)
+    assert math.isnan(d["temp_precip_c"].iloc[0])
+    assert math.isnan(d["wind_mean_kmh"].iloc[0])  # wind not supplied

@@ -27,6 +27,7 @@ MODEL_LABELS = {
 # Methods drawn on the skill chart (single-model yes/no lines are in the table only).
 CHART_METHODS = [
     model.LOGISTIC,
+    model.WEATHER,
     model.BOOSTING,
     model.CALIBRATED_VOTE,
     "model vote",

@@ -60,6 +60,9 @@ C_GRID = np.logspace(-3, 1, 9)
 LOGISTIC = "logistic (v2)"
 CALIBRATED_VOTE = "calibrated vote (v2)"
 BOOSTING = "gradient boosting (v2)"
+WEATHER = "logistic + weather (v3)"
+
+WEATHER_FEATURES = ["temp_precip", "sqrt_mean_x_temp", "wind"]
 
 
 def _logit(p: pd.Series) -> pd.Series:
@@ -88,7 +91,19 @@ def features(wide: pd.DataFrame, cfg: Config) -> pd.DataFrame:
     x["logit_clim"] = _logit(wide["p_clim"].fillna(wide["p_clim"].mean()))
     for r in cfg.resorts:
         x[f"resort_{r.id}"] = (wide["resort_id"] == r.id).astype(float)
+    if "temp_precip_c" in wide:
+        # Temperature while it falls (models' mean); dry days fall back to the daily mean,
+        # then to 0 C. Colder snow is fluffier: more inches per inch of water.
+        temp = wide["temp_precip_c"].fillna(wide["temp_mean_c"]).fillna(0.0)
+        x["temp_precip"] = temp
+        # Lets the amount signal depend on temperature: same water, colder -> deeper.
+        x["sqrt_mean_x_temp"] = x["sqrt_mean"] * temp
+        x["wind"] = wide["wind_mean_kmh"].fillna(wide["wind_mean_kmh"].median()).fillna(0.0)
     return x
+
+
+def base_columns(x: pd.DataFrame) -> list[str]:
+    return [c for c in x.columns if c not in WEATHER_FEATURES]
 
 
 # ---------------------------------------------------------------------------- models
@@ -105,12 +120,17 @@ class Forecaster:
 
 
 class LogisticForecaster(Forecaster):
-    name = LOGISTIC
+    """L2 logistic regression. ``weather`` decides whether the v3 weather inputs are used."""
+
+    def __init__(self, weather: bool = False):
+        self.weather = weather
+        self.name = WEATHER if weather else LOGISTIC
 
     def fit(self, x, y, groups):
         n_folds = min(CV_FOLDS, len(np.unique(groups)))
         folds = list(GroupKFold(n_splits=n_folds).split(x, y, groups))
-        self.columns = list(x.columns)
+        self.columns = list(x.columns) if self.weather else base_columns(x)
+        x = x[self.columns]
         self.pipe = make_pipeline(
             StandardScaler(),
             LogisticRegressionCV(
@@ -161,7 +181,8 @@ class BoostingForecaster(Forecaster):
     name = BOOSTING
 
     def fit(self, x, y, groups):
-        self.columns = list(x.columns)
+        self.columns = base_columns(x)  # same inputs as v2 logistic, for a fair comparison
+        x = x[self.columns]
         # Deliberately constrained: shallow trees, large leaves, slow learning.
         self.gb = HistGradientBoostingClassifier(
             max_depth=3,
@@ -179,6 +200,7 @@ class BoostingForecaster(Forecaster):
 
 FACTORIES: dict[str, Callable[[], Forecaster]] = {
     LOGISTIC: LogisticForecaster,
+    WEATHER: lambda: LogisticForecaster(weather=True),
     CALIBRATED_VOTE: CalibratedVote,
     BOOSTING: BoostingForecaster,
 }

@@ -16,7 +16,8 @@ def live_wide(con, cfg: Config) -> pd.DataFrame:
     """Latest live run per resort/model/day, one column of inches per weather model."""
     df = con.execute(
         """
-        SELECT resort_id, model, target_date, lead_days, snowfall_in
+        SELECT resort_id, model, target_date, lead_days, snowfall_in,
+               temp_mean_c, temp_precip_c, wind_mean_kmh
         FROM forecasts f
         WHERE source = 'live' AND target_date >= current_date
           AND fetched_at = (SELECT max(fetched_at) FROM forecasts g
@@ -33,7 +34,7 @@ def live_wide(con, cfg: Config) -> pd.DataFrame:
     ).reset_index()
     if any(m not in wide for m in models):
         return pd.DataFrame()
-    wide = wide.dropna(subset=models)
+    wide = scoring.add_weather(wide.dropna(subset=models), df)
     wide["month"] = wide["target_date"].dt.month
     clim = scoring.climatology(scoring.truth_table(con, cfg), cfg)
     return wide.merge(clim, on=["resort_id", "month"], how="left")

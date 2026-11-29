@@ -20,6 +20,9 @@ CREATE TABLE IF NOT EXISTS forecasts (
     precip_in     DOUBLE,
     derived_hours INTEGER,            -- hours where snowfall came from precip + temperature
     hours         INTEGER,
+    temp_mean_c   DOUBLE,             -- v3 weather context (see sources/openmeteo.py)
+    temp_precip_c DOUBLE,
+    wind_mean_kmh DOUBLE,
     fetched_at    TIMESTAMP DEFAULT current_timestamp,
     PRIMARY KEY (resort_id, model, source, target_date, lead_days)
 );
@@ -45,6 +48,15 @@ FORECAST_COLS = [
     "precip_in",
     "derived_hours",
     "hours",
+    "temp_mean_c",
+    "temp_precip_c",
+    "wind_mean_kmh",
+]
+# Columns added after the first release; existing databases get them on connect.
+MIGRATIONS = [
+    "ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS temp_mean_c DOUBLE",
+    "ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS temp_precip_c DOUBLE",
+    "ALTER TABLE forecasts ADD COLUMN IF NOT EXISTS wind_mean_kmh DOUBLE",
 ]
 OBS_COLS = ["resort_id", "station_id", "obs_date", "snow_depth_in", "swe_in"]
 
@@ -55,13 +67,16 @@ def connect(path: Path | str = DEFAULT_DB) -> duckdb.DuckDBPyConnection:
         path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(path))
     con.execute(SCHEMA)
+    for stmt in MIGRATIONS:
+        con.execute(stmt)
     return con
 
 
 def _upsert(con: duckdb.DuckDBPyConnection, table: str, cols: list[str], df: pd.DataFrame) -> int:
     if df.empty:
         return 0
-    frame = df[cols]  # noqa: F841 (read by DuckDB by name below)
+    # Optional columns a caller didn't supply are stored as NULL.
+    frame = df.reindex(columns=cols)  # noqa: F841 (read by DuckDB by name below)
     col_list = ", ".join(cols)
     con.execute(f"INSERT OR REPLACE INTO {table} ({col_list}) SELECT {col_list} FROM frame")
     return len(df)

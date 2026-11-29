@@ -81,7 +81,8 @@ def climatology(truth: pd.DataFrame, cfg: Config) -> pd.DataFrame:
 def eval_frame(con, cfg: Config, align_offset: int | None = None) -> pd.DataFrame:
     """Archived forecasts joined to what actually fell. One row per resort/day/lead/model."""
     fc = con.execute(
-        "SELECT resort_id, model, target_date, lead_days, snowfall_in "
+        "SELECT resort_id, model, target_date, lead_days, snowfall_in, "
+        "temp_mean_c, temp_precip_c, wind_mean_kmh "
         "FROM forecasts WHERE source = 'archive' AND target_date >= ?",
         [cfg.settings.backtest_start],
     ).df()
@@ -111,9 +112,23 @@ def wide_table(ev: pd.DataFrame, clim: pd.DataFrame, cfg: Config) -> pd.DataFram
     if missing or wide.empty:
         return pd.DataFrame()
     wide = wide.dropna(subset=models).copy()
+    wide = add_weather(wide, ev)
     wide["outcome"] = (wide["new_snow_in"] >= cfg.settings.powder_threshold_in).astype(float)
     wide["month"] = wide["target_date"].dt.month
     return wide.merge(clim, on=["resort_id", "month"], how="left")
+
+
+WEATHER_COLS = ["temp_mean_c", "temp_precip_c", "wind_mean_kmh"]
+
+
+def add_weather(wide: pd.DataFrame, long: pd.DataFrame) -> pd.DataFrame:
+    """Attach the across-model mean of each weather column (if the long table has them)."""
+    cols = [c for c in WEATHER_COLS if c in long]
+    if not cols:
+        return wide
+    keys = ["resort_id", "target_date", "lead_days"]
+    means = long.groupby(keys)[cols].mean().reset_index()
+    return wide.merge(means, on=keys, how="left")
 
 
 def training_table(con, cfg: Config) -> pd.DataFrame:
@@ -236,6 +251,7 @@ class Backtest:
     folds: pd.DataFrame  # walk-forward months (empty if v2 is off)
     scored_from: str  # first date every method is graded on
     v2_vs_vote: pd.DataFrame  # paired BSS gain of logistic (v2) over model vote
+    weather_vs_v2: pd.DataFrame  # paired BSS gain of logistic + weather (v3) over v2
 
 
 def score_probs(probs: pd.DataFrame, rng: np.random.Generator):
@@ -326,6 +342,9 @@ def run_backtest(con, cfg: Config, align_offset: int | None = None, v2: bool = T
 
     summary, by_resort, reliability = score_probs(probs, rng)
     gain = paired_bss_difference(probs, model.LOGISTIC, "model vote", rng) if v2 else pd.DataFrame()
+    weather_gain = (
+        paired_bss_difference(probs, model.WEATHER, model.LOGISTIC, rng) if v2 else pd.DataFrame()
+    )
     scored_from = str(probs["target_date"].min().date()) if not probs.empty else ""
     return Backtest(
         cfg.settings.powder_threshold_in,
@@ -337,6 +356,7 @@ def run_backtest(con, cfg: Config, align_offset: int | None = None, v2: bool = T
         folds,
         scored_from,
         gain,
+        weather_gain,
     )
 
 
@@ -389,6 +409,10 @@ def text_summary(bt: Backtest) -> str:
         "\n== Is v2 really better than the vote? (paired week-block bootstrap, 90% CI) ==",
         bt.v2_vs_vote.to_string(index=False, float_format="{:+.3f}".format)
         if not bt.v2_vs_vote.empty
+        else "(v2 off)",
+        "\n== Does weather (v3) help over v2? (paired week-block bootstrap, 90% CI) ==",
+        bt.weather_vs_v2.to_string(index=False, float_format="{:+.3f}".format)
+        if not bt.weather_vs_v2.empty
         else "(v2 off)",
         "\n== Walk-forward folds (train on everything before each test month) ==",
         bt.folds.to_string(index=False) if not bt.folds.empty else "(v2 off)",

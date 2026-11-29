@@ -183,3 +183,27 @@ comparisons between methods are still fair, since all face the same truth, but t
 how often 6" falls. **Open decision:** keep it (strict and simple), or lower the depth-gain threshold
 to ~4.3" so it means "6 inches of real snowfall". That would change the target, so every result
 would have to be rerun.
+
+---
+
+# v3 (small-data version)
+
+## D18: Big ensemble downloads deferred
+The research (dynamical.org ECMWF/GEFS ensembles since 2020: ~8 GB; NOAA GEFS reforecast
+2000–2019: ~125 GB, ~425k range requests; GEFS fields use GRIB2 template 5.3 complex packing)
+showed real options, but they're too large to download for now. The C++ GRIB point extractor
+is parked with them: without that data it would be speeding up a job we don't run.
+
+## D19: Temperature and wind: tested, no gain, not adopted
+**Tried:** Store each model's daily mean temperature, *precipitation-weighted* temperature
+("how cold while it falls") and mean 10 m wind (~36 MB re-fetch). Add three inputs to the
+logistic model: temperature while snowing, √amount × temperature, and wind.
+**Result (walk-forward, paired bootstrap):** Gain over v2 is −0.005 to +0.006 BSS at leads 1–5,
+and every 90% interval straddles 0. Dropping the per-resort offsets from both models (to see
+if temperature could replace them) also showed no gain.
+**Why:** The signs are physically right (warmer → lower chance; windier → lower chance, since
+wind strips flat sensor sites), but the models' own snowfall already uses temperature to split
+rain from snow. The information was already in v2's inputs.
+**Decision:** v2 stays the main model. "logistic + weather (v3)" stays in the backtest and on
+the track record as a tested comparison. The weather columns stay stored for later work
+(e.g. investigating Wengen, or ensembles).

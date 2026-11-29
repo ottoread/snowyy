@@ -120,6 +120,7 @@
   <ul class="note">
     <li><b>v2 logistic</b>: one logistic regression shared by all resorts and lead times, on √snowfall from each model, their mean and spread, the vote, lead time, climatology and resort. L2 strength is chosen by cross-validation that holds out whole weeks.</li>
     <li><b>Gradient boosting</b>: shallow trees on the same inputs, for comparison. <b>Calibrated vote</b>: logistic regression on just the vote and lead time.</li>
+    <li><b>Logistic + weather (v3)</b>: v2 plus temperature while it snows, temperature × amount, and wind. The coefficients have the expected signs (warmer and windier → lower chance), but skill doesn't improve: the models' snowfall forecasts already account for temperature. Kept as a comparison; v2 stays the main model.</li>
     <li><b>Truth</b> = rise in sensor snow depth over the day. It undercounts compared with manual measurements (settling, melt). Raw model inches still come out slightly <i>low</i>, because the fixed 7:1 snow-to-liquid ratio used to convert them is lower than typical mountain snow.</li>
     <li><b>Yes/no</b> methods say 100% if the model's inches clear the threshold and 0% otherwise. <b>Model vote</b> = share of the {{ models|length }} models ({{ models|join(", ") }}) that clear it.</li>
     <li>Climatology uses only seasons before the backtest (no lookahead).</li>

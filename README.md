@@ -73,11 +73,13 @@ Daily refresh: `uv run powder update`.
 Create a webhook in your Discord channel (Channel settings → Integrations → Webhooks), then:
 
 ```bash
-export POWDER_DISCORD_WEBHOOK="<your webhook URL>"
+cp .env.example .env        # then paste your webhook URL into .env
+uv run powder alert --dry-run
 uv run powder alert
 ```
 
-Keep the URL out of the repo: anyone who has it can post to your channel.
+`.env` is git-ignored. Keep the URL out of the repo: anyone who has it can post to your
+channel. An exported `POWDER_DISCORD_WEBHOOK` environment variable overrides the file.
 
 ## Layout
 

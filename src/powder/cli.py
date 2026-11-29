@@ -6,7 +6,7 @@ import argparse
 import logging
 from datetime import date, timedelta
 
-from powder import db, ingest
+from powder import db, envfile, ingest
 from powder.config import load_config
 
 
@@ -15,6 +15,7 @@ def _date(s: str) -> date:
 
 
 def main(argv: list[str] | None = None) -> None:
+    envfile.load()  # secrets such as POWDER_DISCORD_WEBHOOK, from the git-ignored .env
     yesterday = date.today() - timedelta(days=1)
     p = argparse.ArgumentParser(prog="powder", description=__doc__)
     p.add_argument("--config", default=None, help="path to resorts.yaml")

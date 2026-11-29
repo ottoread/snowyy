@@ -43,6 +43,8 @@ class Settings:
     openmeteo_base_url: str
     climatology_start: date
     backtest_start: date
+    first_test_month: str  # "YYYY-MM": first month the walk-forward predicts
+    alert_threshold: float  # send an alert when P(powder) reaches this
 
 
 @dataclass(frozen=True)
@@ -67,6 +69,8 @@ def load_config(path: Path | str = DEFAULT_CONFIG) -> Config:
         openmeteo_base_url=s["openmeteo_base_url"],
         climatology_start=date.fromisoformat(s["climatology_start"]),
         backtest_start=date.fromisoformat(s["backtest_start"]),
+        first_test_month=str(s.get("first_test_month", "2025-01")),
+        alert_threshold=float(s.get("alert_threshold", 0.3)),
     )
     resorts = tuple(
         Resort(

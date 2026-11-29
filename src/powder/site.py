@@ -1,7 +1,7 @@
 """Render a static site (site/index.html + site/track-record.html).
 
 Static HTML for now: it can be hosted free on GitHub Pages and needs no server. A real
-backend (FastAPI) comes in when alerts and accounts need one. See docs/decisions.md (D6).
+backend (FastAPI) comes in when accounts need one. See docs/decisions.md (D6).
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from pathlib import Path
 import pandas as pd
 from jinja2 import Environment, PackageLoader, select_autoescape
 
+from powder import live, model, scoring
 from powder.config import Config
-from powder.scoring import run_backtest
 
 SITE_DIR = Path(__file__).resolve().parents[2] / "site"
 
@@ -24,6 +24,15 @@ MODEL_LABELS = {
     "icon_seamless": "ICON (DE)",
     "gem_seamless": "GEM (CA)",
 }
+# Methods drawn on the skill chart (single-model yes/no lines are in the table only).
+CHART_METHODS = [
+    model.LOGISTIC,
+    model.BOOSTING,
+    model.CALIBRATED_VOTE,
+    "model vote",
+    "model-mean yes/no",
+]
+RESORT_METHODS = [model.LOGISTIC, model.BOOSTING, "model vote"]
 
 
 def _label(method: str) -> str:
@@ -33,49 +42,47 @@ def _label(method: str) -> str:
 
 
 def _live_forecasts(con, cfg: Config) -> list[dict]:
-    df = con.execute("""
-        SELECT resort_id, model, target_date, snowfall_in, fetched_at
-        FROM forecasts
-        WHERE source = 'live'
-          AND fetched_at = (SELECT max(fetched_at) FROM forecasts f2
-                            WHERE f2.source = 'live' AND f2.resort_id = forecasts.resort_id
-                              AND f2.model = forecasts.model)
-          AND target_date >= current_date
-        ORDER BY resort_id, target_date
-    """).df()
-    thr = cfg.settings.powder_threshold_in
+    probs = live.live_probabilities(con, cfg)
+    if probs.empty:
+        return []
+    updated = (
+        con.execute(
+            "SELECT resort_id, max(fetched_at) AS t FROM forecasts WHERE source = 'live' "
+            "GROUP BY resort_id"
+        )
+        .df()
+        .set_index("resort_id")["t"]
+    )
     out = []
     for resort in cfg.resorts:
-        g = df[df["resort_id"] == resort.id]
+        g = probs[probs["resort_id"] == resort.id].sort_values("target_date")
         if g.empty:
             continue
-        wide = g.pivot_table(index="target_date", columns="model", values="snowfall_in")
-        days = []
-        for d, row in wide.iterrows():
-            vals = {m: row.get(m) for m in cfg.settings.models}
-            have = [v for v in vals.values() if pd.notna(v)]
-            days.append(
-                {
-                    "date": pd.Timestamp(d).strftime("%a %-d %b"),
-                    "models": {
-                        MODEL_LABELS.get(m, m): (None if pd.isna(v) else round(v, 1))
-                        for m, v in vals.items()
-                    },
-                    "vote": (sum(v >= thr for v in have) / len(have)) if have else None,
-                    "max": max(have) if have else 0.0,
-                }
-            )
+        days = [
+            {
+                "date": pd.Timestamp(r["target_date"]).strftime("%a %-d %b"),
+                "models": {
+                    MODEL_LABELS.get(m, m): round(float(r[m]), 1) for m in cfg.settings.models
+                },
+                "p": float(r["p_powder"]),
+                "alert": float(r["p_powder"]) >= cfg.settings.alert_threshold,
+            }
+            for _, r in g.iterrows()
+        ]
         out.append(
             {
-                "id": resort.id,
                 "name": resort.name,
                 "station": resort.station.name,
                 "elevation_ft": int(resort.station.elevation_ft),
                 "days": days,
-                "updated": str(g["fetched_at"].max())[:16],
+                "updated": str(updated.get(resort.id, ""))[:16],
             }
         )
     return out
+
+
+def _series(summary: pd.DataFrame, method: str, col: str) -> list[float]:
+    return summary[summary["method"] == method].sort_values("lead_days")[col].round(3).tolist()
 
 
 def build(con, cfg: Config, out_dir: Path = SITE_DIR) -> Path:
@@ -83,54 +90,56 @@ def build(con, cfg: Config, out_dir: Path = SITE_DIR) -> Path:
     env = Environment(
         loader=PackageLoader("powder", "templates"), autoescape=select_autoescape(["html"])
     )
-    bt = run_backtest(con, cfg)
+    bt = scoring.run_backtest(con, cfg)
+    s = bt.summary.assign(label=bt.summary["method"].map(_label))
 
-    summary = bt.summary.assign(label=bt.summary["method"].map(_label))
-    methods = [m for m in summary.sort_values("bss", ascending=False)["label"].unique()]
+    present = [m for m in CHART_METHODS if m in set(s["method"])]
     bss_chart = {
-        "leads": sorted(summary["lead_days"].unique().tolist()),
+        "leads": sorted(s["lead_days"].unique().tolist()),
         "series": [
             {
-                "label": m,
-                "data": summary[summary["label"] == m]
-                .sort_values("lead_days")["bss"]
-                .round(3)
-                .tolist(),
-                "lo": summary[summary["label"] == m]
-                .sort_values("lead_days")["bss_lo"]
-                .round(3)
-                .tolist(),
-                "hi": summary[summary["label"] == m]
-                .sort_values("lead_days")["bss_hi"]
-                .round(3)
-                .tolist(),
+                "label": _label(m),
+                "data": _series(s, m, "bss"),
+                "lo": _series(s, m, "bss_lo"),
+                "hi": _series(s, m, "bss_hi"),
             }
-            for m in methods
-            if m != "climatology"
+            for m in present
         ],
     }
-    rel = bt.reliability[bt.reliability["method"] == "model vote"]
-    rel_chart = {
-        str(lead): g[["p_mean", "obs_freq", "n"]].round(3).to_dict("records")
-        for lead, g in rel.groupby("lead_days")
-    }
 
-    lead1 = summary[summary["lead_days"] == 1].sort_values("bss", ascending=False)
+    rel_series = []
+    for m, lead in [
+        (model.LOGISTIC, 1),
+        (model.LOGISTIC, 3),
+        (model.LOGISTIC, 5),
+        ("model vote", 1),
+    ]:
+        g = bt.reliability[(bt.reliability["method"] == m) & (bt.reliability["lead_days"] == lead)]
+        if not g.empty:
+            rel_series.append(
+                {
+                    "label": f"{'v2' if m == model.LOGISTIC else 'vote'} {lead}d ahead",
+                    "points": g[["p_mean", "obs_freq", "n"]].round(3).to_dict("records"),
+                    "dashed": m != model.LOGISTIC,
+                }
+            )
+
+    lead1 = s[s["lead_days"] == 1].sort_values("bss", ascending=False)
     amounts = bt.amounts.assign(model=bt.amounts["model"].map(MODEL_LABELS.get))
-    by_resort = bt.by_resort.assign(method=bt.by_resort["method"].map(_label)).pivot(
+    br = bt.by_resort[bt.by_resort["method"].isin(RESORT_METHODS)]
+    by_resort = br.assign(method=br["method"].map(_label)).pivot(
         index="resort_id", columns="method", values="bss"
-    )
+    )[[_label(m) for m in RESORT_METHODS if _label(m) in set(br["method"].map(_label))]]
     names = {r.id: r.name for r in cfg.resorts}
     by_resort.index = [names.get(i, i) for i in by_resort.index]
-    n_days = bt.probs[bt.probs["method"] == "climatology"]["target_date"].nunique()
-    n_events = int(
-        bt.probs[(bt.probs["method"] == "climatology") & (bt.probs["lead_days"] == 1)][
-            "outcome"
-        ].sum()
-    )
+
+    clim_rows = bt.probs[bt.probs["method"] == "climatology"]
+    coefs = model.fit(scoring.training_table(con, cfg), cfg).coefficients()
+    coefs["feature"] = coefs["feature"].map(_label)
 
     common = {
         "threshold": cfg.settings.powder_threshold_in,
+        "alert_threshold": cfg.settings.alert_threshold,
         "built": date.today().isoformat(),
         "models": [MODEL_LABELS.get(m, m) for m in cfg.settings.models],
     }
@@ -140,14 +149,17 @@ def build(con, cfg: Config, out_dir: Path = SITE_DIR) -> Path:
     (out_dir / "track-record.html").write_text(
         env.get_template("track_record.html").render(
             bss_chart=json.dumps(bss_chart),
-            rel_chart=json.dumps(rel_chart),
+            rel_chart=json.dumps(rel_series),
             lead1=lead1.to_dict("records"),
             amounts=amounts.to_dict("records"),
             by_resort=by_resort.round(3).reset_index(names="resort").to_dict("records"),
             by_resort_cols=list(by_resort.columns),
-            n_days=n_days,
-            n_events=n_events,
-            backtest_start=cfg.settings.backtest_start.isoformat(),
+            gain=bt.v2_vs_vote.to_dict("records"),
+            folds=bt.folds.to_dict("records"),
+            coefs=coefs.to_dict("records"),
+            n_days=clim_rows["target_date"].nunique(),
+            n_events=int(clim_rows[clim_rows["lead_days"] == 1]["outcome"].sum()),
+            scored_from=bt.scored_from,
             clim_start=cfg.settings.climatology_start.year,
             resort_count=len(cfg.resorts),
             **common,

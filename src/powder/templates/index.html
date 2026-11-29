@@ -2,9 +2,10 @@
 {% block nav_fc %}active{% endblock %}
 {% block main %}
 <p class="note">
-  Each cell is a model's forecast snowfall (inches) at the resort's snow sensor. <b>Vote</b> is
-  the share of models forecasting a powder day. It's an <i>uncalibrated baseline</i>; see the
-  <a href="track-record.html">track record</a> for how far to trust it.
+  <b>Powder chance</b> is the v2 model's probability of ≥ {{ threshold|round(0)|int }}" in 24h at the resort's
+  snow sensor, learned from how four weather models have performed against what actually fell. Model columns
+  show each weather model's raw snowfall forecast (inches). Days marked ❄️ would trigger a powder-watch alert
+  (≥ {{ (alert_threshold * 100)|round|int }}%). <a href="track-record.html">How accurate is this?</a>
 </p>
 {% if not resorts %}
 <div class="card"><p>No live forecasts yet. Run <code>uv run powder ingest-live</code>.</p></div>
@@ -14,20 +15,18 @@
   <h2>{{ r.name }}</h2>
   <p class="sub">Sensor: {{ r.station }} ({{ "{:,}".format(r.elevation_ft) }} ft) · updated {{ r.updated }}</p>
   <table>
-    <thead><tr><th>Day</th>{% for m in models %}<th>{{ m }}</th>{% endfor %}<th>Vote</th></tr></thead>
+    <thead><tr><th>Day</th><th>Powder chance</th>{% for m in models %}<th>{{ m }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for d in r.days %}
       <tr>
-        <td>{{ d.date }}</td>
-        {% for m in models %}
-          {% set v = d.models[m] %}
-          <td>{% if v is none %}–{% else %}<span class="chip" style="background: rgba(37,99,235,{{ [v / 12, 1]|min * 0.55 }})">{{ v }}</span>{% endif %}</td>
-        {% endfor %}
-        <td>{% if d.vote is none %}–{% else %}<b>{{ (d.vote * 100)|round|int }}%</b>{% endif %}</td>
+        <td>{{ d.date }}{% if d.alert %} ❄️{% endif %}</td>
+        <td><span class="chip" style="background: rgba(37,99,235,{{ [d.p * 1.4, 0.9]|min }}); {% if d.p > 0.35 %}color: #fff{% endif %}">{{ (d.p * 100)|round|int }}%</span></td>
+        {% for m in models %}<td>{{ d.models[m] }}</td>{% endfor %}
       </tr>
     {% endfor %}
     </tbody>
   </table>
 </div>
 {% endfor %}
+<p class="note">Today and day 6 use the nearest lead time the model was trained on (1 and 5 days).</p>
 {% endblock %}

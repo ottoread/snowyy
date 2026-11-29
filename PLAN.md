@@ -50,24 +50,26 @@ Start small with resorts that have reliable ground-truth snow sensors nearby:
 ## Phases
 
 ### v0: "It forecasts" (about a weekend)
-- [ ] Repo setup: `uv`, ruff, pytest, CI
-- [ ] `resorts.yaml`: lat/lon/elevation for 4 resorts + nearest ground-truth station IDs
-- [ ] Ingest: pull Open-Meteo snowfall forecasts (several models) → DuckDB
-- [ ] Ingest: pull daily SNOTEL/CDEC observations → DuckDB
-- [ ] Simple page: 7-day snowfall per resort, one line per model
+- [x] Repo setup: `uv`, ruff, pytest, CI
+- [x] `resorts.yaml`: lat/lon/elevation for 4 resorts + nearest ground-truth station IDs
+- [x] Ingest: pull Open-Meteo snowfall forecasts (several models) → DuckDB
+- [x] Ingest: pull daily SNOTEL/CDEC observations → DuckDB
+- [x] Simple page: 7-day snowfall per resort, one line per model
 
 ### v1: "It's honest" ← **the part that makes this CV-worthy**
-- [ ] Backfill past forecasts + observations (at least one full season)
-- [ ] Define the target: e.g. P(≥ 6" in 24h) at each resort
-- [ ] Baseline forecasts: climatology, raw single model, simple model average
-- [ ] Scoring: Brier score, reliability diagrams, CRPS for full distributions
-- [ ] Public "track record" page
+- [x] Backfill past forecasts + observations (at least one full season)
+- [x] Define the target: e.g. P(≥ 6" in 24h) at each resort
+- [x] Baseline forecasts: climatology, raw single model, simple model average
+- [x] Scoring: Brier score, reliability diagrams
+- [ ] CRPS for full snowfall distributions (needs a distributional model, not just P(powder))
+- [x] Public "track record" page
 
 ### v2: "It's smart"
-- [ ] Statistical correction per resort/model (e.g. logistic regression / quantile regression / gradient boosting on model outputs + elevation + wind)
-- [ ] Ensemble blending weighted by recent skill
-- [ ] Walk-forward backtesting (no lookahead, same discipline as a trading backtest)
-- [ ] Email/SMS alerts when P(powder) crosses a threshold
+- [x] Statistical correction per resort/model (e.g. logistic regression / quantile regression / gradient boosting on model outputs + elevation + wind)
+- [x] Ensemble blending (logistic regression learns a weight per model)
+- [ ] Weight models by *recent* skill (e.g. exponentially-weighted training)
+- [x] Walk-forward backtesting (no lookahead, same discipline as a trading backtest)
+- [x] Alerts when P(powder) crosses a threshold (Discord)
 
 ### v3: "It's fast and real"
 - [ ] Ingest raw GRIB2 from NOAA instead of the API

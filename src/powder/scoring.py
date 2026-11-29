@@ -34,6 +34,7 @@ from powder.config import Config
 from powder.truth import NETWORK_ALIGN_OFFSET, new_snow
 
 WINTER_MONTHS = (11, 12, 1, 2, 3, 4)
+KEYS = ["resort_id", "target_date", "lead_days", "outcome"]
 BOOTSTRAP_SAMPLES = 1000
 RNG_SEED = 42
 
@@ -94,40 +95,51 @@ def eval_frame(con, cfg: Config, align_offset: int | None = None) -> pd.DataFram
     return df.drop(columns=["obs_date"])
 
 
-def probabilities(ev: pd.DataFrame, clim: pd.DataFrame, cfg: Config) -> pd.DataFrame:
-    """Baseline probability forecasts. Long format: resort, date, lead, method, p, outcome.
+def wide_table(ev: pd.DataFrame, clim: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """One row per resort/day/lead with a column of inches per weather model.
 
     Only rows where *every* model has a forecast are kept, so all methods are graded on
     exactly the same days.
     """
-    thr = cfg.settings.powder_threshold_in
     models = list(cfg.settings.models)
     wide = ev.pivot_table(
         index=["resort_id", "target_date", "lead_days", "new_snow_in"],
         columns="model",
         values="snowfall_in",
     ).reset_index()
-    wide = wide.dropna(subset=[m for m in models if m in wide]).copy()
-    present = [m for m in models if m in wide]
-    if wide.empty or not present:
-        return pd.DataFrame(
-            columns=["resort_id", "target_date", "lead_days", "method", "p", "outcome"]
-        )
-
-    wide["outcome"] = (wide["new_snow_in"] >= thr).astype(float)
+    missing = [m for m in models if m not in wide]
+    if missing or wide.empty:
+        return pd.DataFrame()
+    wide = wide.dropna(subset=models).copy()
+    wide["outcome"] = (wide["new_snow_in"] >= cfg.settings.powder_threshold_in).astype(float)
     wide["month"] = wide["target_date"].dt.month
-    wide = wide.merge(clim, on=["resort_id", "month"], how="left")
+    return wide.merge(clim, on=["resort_id", "month"], how="left")
 
+
+def training_table(con, cfg: Config) -> pd.DataFrame:
+    """Every graded resort/day/lead with model inches, climatology and outcome."""
+    truth = truth_table(con, cfg)
+    return wide_table(eval_frame(con, cfg), climatology(truth, cfg), cfg)
+
+
+def baseline_probs(wide: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    """v1 baselines. Long format: resort, date, lead, outcome, method, p."""
+    if wide.empty:
+        return pd.DataFrame(columns=KEYS + ["method", "p"])
+    thr = cfg.settings.powder_threshold_in
+    models = list(cfg.settings.models)
     methods: dict[str, pd.Series] = {"climatology": wide["p_clim"]}
-    for m in present:
+    for m in models:
         methods[f"{m} yes/no"] = (wide[m] >= thr).astype(float)
-    methods["model-mean yes/no"] = (wide[present].mean(axis=1) >= thr).astype(float)
-    methods["model vote"] = (wide[present] >= thr).mean(axis=1)
-
-    keys = wide[["resort_id", "target_date", "lead_days", "outcome"]]
+    methods["model-mean yes/no"] = (wide[models].mean(axis=1) >= thr).astype(float)
+    methods["model vote"] = (wide[models] >= thr).mean(axis=1)
+    keys = wide[KEYS]
     frames = [keys.assign(method=name, p=vals.to_numpy()) for name, vals in methods.items()]
-    out = pd.concat(frames, ignore_index=True)
-    return out.dropna(subset=["p"])
+    return pd.concat(frames, ignore_index=True).dropna(subset=["p"])
+
+
+def probabilities(ev: pd.DataFrame, clim: pd.DataFrame, cfg: Config) -> pd.DataFrame:
+    return baseline_probs(wide_table(ev, clim, cfg), cfg)
 
 
 # ------------------------------------------------------------------------- metrics
@@ -172,6 +184,47 @@ def block_bootstrap_bss(
     return float(np.percentile(bss, 5)), float(np.percentile(bss, 95))
 
 
+def paired_bss_difference(
+    probs: pd.DataFrame, a: str, b: str, rng: np.random.Generator, samples: int = BOOTSTRAP_SAMPLES
+) -> pd.DataFrame:
+    """Is method `a` really better than `b`? BSS(a) - BSS(b) per lead, with a 90% CI.
+
+    Paired: both methods are resampled on the *same* bootstrap weeks, so shared noise
+    (a big storm both got right) cancels out. If the interval excludes 0, the gain is
+    unlikely to be luck.
+    """
+    rows = []
+    wide = probs.pivot_table(
+        index=["resort_id", "target_date", "lead_days", "outcome"], columns="method", values="p"
+    ).reset_index()
+    for lead, g in wide.groupby("lead_days"):
+        if not {a, b, "climatology"} <= set(g.columns):
+            continue
+        weeks = model_week(g["target_date"])
+        uniq, inv = np.unique(weeks, return_inverse=True)
+        o = g["outcome"].to_numpy()
+        se = {m: np.bincount(inv, (g[m].to_numpy() - o) ** 2) for m in (a, b, "climatology")}
+        draws = rng.integers(0, len(uniq), size=(samples, len(uniq)))
+        ref = se["climatology"][draws].sum(axis=1)
+        diff = (se[b][draws].sum(axis=1) - se[a][draws].sum(axis=1)) / ref
+        point = (se[b].sum() - se[a].sum()) / se["climatology"].sum()
+        rows.append(
+            {
+                "lead_days": lead,
+                "bss_gain": float(point),
+                "lo": float(np.percentile(diff, 5)),
+                "hi": float(np.percentile(diff, 95)),
+                "p_a_not_better": float((diff <= 0).mean()),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def model_week(dates: pd.Series) -> np.ndarray:
+    iso = pd.to_datetime(dates).dt.isocalendar()
+    return (iso["year"].astype(int) * 100 + iso["week"].astype(int)).to_numpy()
+
+
 @dataclass
 class Backtest:
     threshold_in: float
@@ -179,16 +232,14 @@ class Backtest:
     by_resort: pd.DataFrame  # resort x method (lead 1-2 pooled): bss
     amounts: pd.DataFrame  # model x lead: mae, bias, corr
     reliability: pd.DataFrame  # method x lead x bin
-    probs: pd.DataFrame  # the long probability table, for plots and v2
+    probs: pd.DataFrame  # the long probability table
+    folds: pd.DataFrame  # walk-forward months (empty if v2 is off)
+    scored_from: str  # first date every method is graded on
+    v2_vs_vote: pd.DataFrame  # paired BSS gain of logistic (v2) over model vote
 
 
-def run_backtest(con, cfg: Config, align_offset: int | None = None) -> Backtest:
-    rng = np.random.default_rng(RNG_SEED)
-    truth = truth_table(con, cfg, align_offset)
-    clim = climatology(truth, cfg)
-    ev = eval_frame(con, cfg, align_offset)
-    probs = probabilities(ev, clim, cfg)
-
+def score_probs(probs: pd.DataFrame, rng: np.random.Generator):
+    """Grade a long probability table. Climatology must be one of its methods."""
     ref = probs[probs["method"] == "climatology"][
         ["resort_id", "target_date", "lead_days", "p"]
     ].rename(columns={"p": "p_ref"})
@@ -225,11 +276,21 @@ def run_backtest(con, cfg: Config, align_offset: int | None = None) -> Backtest:
         .rename("bss")
         .reset_index()
     )
+    rel = [
+        reliability_table(g["p"].to_numpy(), g["outcome"].to_numpy()).assign(
+            method=m, lead_days=lead
+        )
+        for (m, lead), g in scored.groupby(["method", "lead_days"])
+    ]
+    reliability = pd.concat(rel, ignore_index=True) if rel else pd.DataFrame()
+    return summary, by_resort, reliability
 
-    amt_rows = []
+
+def amount_errors(ev: pd.DataFrame) -> pd.DataFrame:
+    rows = []
     for (model, lead), g in ev.groupby(["model", "lead_days"]):
         err = g["snowfall_in"] - g["new_snow_in"]
-        amt_rows.append(
+        rows.append(
             {
                 "model": model,
                 "lead_days": lead,
@@ -239,18 +300,43 @@ def run_backtest(con, cfg: Config, align_offset: int | None = None) -> Backtest:
                 "corr": float(g["snowfall_in"].corr(g["new_snow_in"])),
             }
         )
-    amounts = pd.DataFrame(amt_rows)
+    return pd.DataFrame(rows)
 
-    rel = [
-        reliability_table(g["p"].to_numpy(), g["outcome"].to_numpy()).assign(
-            method=m, lead_days=lead
-        )
-        for (m, lead), g in scored.groupby(["method", "lead_days"])
-    ]
-    reliability = pd.concat(rel, ignore_index=True) if rel else pd.DataFrame()
 
+def run_backtest(con, cfg: Config, align_offset: int | None = None, v2: bool = True) -> Backtest:
+    """Grade every method. With v2 on, all methods are graded only on walk-forward test
+    months, so baselines and models are compared on identical days."""
+    from powder import model  # local import: sklearn is only needed here
+
+    rng = np.random.default_rng(RNG_SEED)
+    truth = truth_table(con, cfg, align_offset)
+    clim = climatology(truth, cfg)
+    ev = eval_frame(con, cfg, align_offset)
+    wide = wide_table(ev, clim, cfg)
+    probs = baseline_probs(wide, cfg)
+    folds = pd.DataFrame()
+
+    if v2 and not wide.empty:
+        wf = model.walk_forward(wide, cfg)
+        folds = wf.folds
+        if not wf.probs.empty:
+            tested = wf.probs[["resort_id", "target_date", "lead_days"]].drop_duplicates()
+            probs = pd.concat([probs.merge(tested), wf.probs], ignore_index=True)
+            ev = ev.merge(tested)
+
+    summary, by_resort, reliability = score_probs(probs, rng)
+    gain = paired_bss_difference(probs, model.LOGISTIC, "model vote", rng) if v2 else pd.DataFrame()
+    scored_from = str(probs["target_date"].min().date()) if not probs.empty else ""
     return Backtest(
-        cfg.settings.powder_threshold_in, summary, by_resort, amounts, reliability, probs
+        cfg.settings.powder_threshold_in,
+        summary,
+        by_resort,
+        amount_errors(ev),
+        reliability,
+        probs,
+        folds,
+        scored_from,
+        gain,
     )
 
 
@@ -297,9 +383,15 @@ def text_summary(bt: Backtest) -> str:
         "corr": "{:.2f}".format,
     }
     parts = [
-        f'Powder day = >= {bt.threshold_in:g}" new snow in 24h\n',
+        f'Powder day = >= {bt.threshold_in:g}" new snow in 24h. Scored from {bt.scored_from}.\n',
         "== Probability skill (BSS > 0 beats climatology; 90% block-bootstrap CI) ==",
         bt.summary.to_string(index=False, formatters=fmt),
+        "\n== Is v2 really better than the vote? (paired week-block bootstrap, 90% CI) ==",
+        bt.v2_vs_vote.to_string(index=False, float_format="{:+.3f}".format)
+        if not bt.v2_vs_vote.empty
+        else "(v2 off)",
+        "\n== Walk-forward folds (train on everything before each test month) ==",
+        bt.folds.to_string(index=False) if not bt.folds.empty else "(v2 off)",
         "\n== Raw snowfall amount errors (forecast - sensor, inches) ==",
         bt.amounts.sort_values(["lead_days", "mae_in"]).to_string(index=False, formatters=fmt),
     ]

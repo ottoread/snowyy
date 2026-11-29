@@ -22,6 +22,12 @@ settings:
   # Seasons used for climatology must end before the backtest starts (no lookahead).
   climatology_start: "2005-10-01"
   backtest_start: "2024-11-15"
+  # v2 walk-forward: train on everything before each month, predict that month.
+  # Nov 15 - Dec 31 2024 is the first training window.
+  first_test_month: "2025-01"
+  # Discord alert when the v2 powder probability reaches this level. 0.3 caught ~75% of
+  # powder days at 1-2 days ahead with ~2 in 3 alerts correct (2025-26 walk-forward).
+  alert_threshold: 0.3
 
 resorts:
   - id: mammoth

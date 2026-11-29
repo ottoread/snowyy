@@ -5,24 +5,44 @@
 {% block main %}
 <div class="card">
   <h2>How good are these forecasts?</h2>
-  <p class="sub">Backtest from {{ backtest_start }}: {{ n_days }} winter days × {{ resort_count }} resorts,
-    {{ n_events }} powder days measured (lead 1). Each forecast is the one a skier could actually have seen
-    1–5 days ahead.</p>
+  <p class="sub">Walk-forward backtest from {{ scored_from }}: {{ n_days }} winter days × {{ resort_count }} resorts,
+    {{ n_events }} powder days measured (lead 1). Each month is predicted by a model trained only on earlier months,
+    using forecasts a skier could actually have seen 1–5 days ahead.</p>
   <p class="note"><b>Brier skill score (BSS)</b>: 0 means no better than the historical rate for that
     resort and month (climatology, {{ clim_start }} until the backtest start). Above 0 is better; 1 is perfect.
-    The shaded band is the 90% confidence interval for the best method (from resampling whole weeks).</p>
+    The shaded band is the 90% confidence interval for v2 (from resampling whole weeks).</p>
   <canvas id="bss"></canvas>
 </div>
 
 <div class="grid">
   <div class="card">
-    <h2>Reliability: model vote</h2>
-    <p class="sub">When the vote said X%, how often did it really dump? Points on the diagonal = trustworthy.</p>
-    <canvas id="rel"></canvas>
+    <h2>Is v2 really better than the vote?</h2>
+    <p class="sub">Gain in BSS of the v2 model over the v1 model vote, with a paired 90% interval: both are
+      resampled on the same weeks, so shared luck cancels out. An interval above 0 means the gain is unlikely to be chance.</p>
+    <table>
+      <thead><tr><th>Lead</th><th>BSS gain</th><th>90% CI</th></tr></thead>
+      <tbody>
+      {% for r in gain %}
+        <tr><td>{{ r.lead_days }} day{{ 's' if r.lead_days > 1 }}</td>
+          <td class="{{ 'pos' if r.bss_gain > 0 else 'neg' }}">{{ "%+.3f"|format(r.bss_gain) }}</td>
+          <td>{{ "%+.3f"|format(r.lo) }} … {{ "%+.3f"|format(r.hi) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
   </div>
   <div class="card">
+    <h2>Reliability</h2>
+    <p class="sub">When a forecast said X%, how often did it really dump? Points on the diagonal = trustworthy.
+      Dot size = number of forecasts.</p>
+    <canvas id="rel"></canvas>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card">
     <h2>Day-ahead scorecard</h2>
-    <p class="sub">Lead 1 day. POD = share of powder days caught; FAR = share of powder calls that busted.</p>
+    <p class="sub">Lead 1 day. POD = share of powder days with p ≥ 50%; FAR = share of those calls that busted.
+      Calibrated models rarely say 50%, so POD is low for them by design. Alerts use a lower threshold.</p>
     <table>
       <thead><tr><th>Method</th><th>BSS</th><th>90% CI</th><th>POD</th><th>FAR</th></tr></thead>
       <tbody>
@@ -36,9 +56,37 @@
       </tbody>
     </table>
   </div>
+  <div class="card">
+    <h2>What the v2 model learned</h2>
+    <p class="sub">Logistic regression fitted on all data. Standardised coefficients: change in log-odds of a powder
+      day per 1 standard deviation of each input. Inputs overlap, so read them together, not one by one.</p>
+    <table>
+      <thead><tr><th>Input</th><th>Coefficient</th></tr></thead>
+      <tbody>
+      {% for r in coefs %}
+        <tr><td>{{ r.feature }}</td><td class="{{ 'pos' if r.coef > 0 else 'neg' }}">{% if r.feature == 'C' %}{{ "%.3f"|format(r.coef) }} (L2 strength chosen by CV){% else %}{{ "%+.2f"|format(r.coef) }}{% endif %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 
 <div class="grid">
+  <div class="card">
+    <h2>By resort</h2>
+    <p class="sub">BSS for leads 1–2 days combined.</p>
+    <table>
+      <thead><tr><th>Resort</th>{% for c in by_resort_cols %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for r in by_resort %}
+        <tr><td>{{ r.resort }}</td>
+        {% for c in by_resort_cols %}
+          <td class="{{ 'pos' if r[c] > 0 else 'neg' }}">{{ "%+.2f"|format(r[c]) }}</td>
+        {% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
   <div class="card">
     <h2>Snowfall amount errors</h2>
     <p class="sub">Raw model inches minus sensor depth gain. Positive bias = model forecasts more than the sensor sees.</p>
@@ -52,29 +100,28 @@
       </tbody>
     </table>
   </div>
-  <div class="card">
-    <h2>By resort</h2>
-    <p class="sub">BSS for leads 1–2 days combined.</p>
-    <table>
-      <thead><tr><th>Resort</th>{% for c in by_resort_cols if c != 'climatology' %}<th>{{ c }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for r in by_resort %}
-        <tr><td>{{ r.resort }}</td>
-        {% for c in by_resort_cols if c != 'climatology' %}
-          <td class="{{ 'pos' if r[c] > 0 else 'neg' }}">{{ "%+.2f"|format(r[c]) }}</td>
-        {% endfor %}</tr>
-      {% endfor %}
-      </tbody>
-    </table>
-  </div>
+</div>
+
+<div class="card">
+  <h2>Walk-forward folds</h2>
+  <p class="sub">Each test month is predicted by a model trained on everything before it.</p>
+  <table>
+    <thead><tr><th>Test month</th><th>Training rows</th><th>Training powder days</th><th>Test rows</th></tr></thead>
+    <tbody>
+    {% for f in folds %}
+      <tr><td>{{ f.test_month }}</td><td>{{ "{:,}".format(f.train_rows) }}</td><td>{{ f.train_events }}</td><td>{{ f.test_rows }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
 </div>
 
 <div class="card">
   <h2>Method notes</h2>
   <ul class="note">
+    <li><b>v2 logistic</b>: one logistic regression shared by all resorts and lead times, on √snowfall from each model, their mean and spread, the vote, lead time, climatology and resort. L2 strength is chosen by cross-validation that holds out whole weeks.</li>
+    <li><b>Gradient boosting</b>: shallow trees on the same inputs, for comparison. <b>Calibrated vote</b>: logistic regression on just the vote and lead time.</li>
     <li><b>Truth</b> = rise in sensor snow depth over the day. It undercounts compared with manual measurements (settling, melt). Raw model inches still come out slightly <i>low</i>, because the fixed 7:1 snow-to-liquid ratio used to convert them is lower than typical mountain snow.</li>
-    <li><b>Yes/no</b> methods say 100% if the model's inches clear the threshold and 0% otherwise. Overconfident by design: this is the baseline that a calibrated model needs to beat.</li>
-    <li><b>Model vote</b> = share of the {{ models|length }} models ({{ models|join(", ") }}) that clear the threshold.</li>
+    <li><b>Yes/no</b> methods say 100% if the model's inches clear the threshold and 0% otherwise. <b>Model vote</b> = share of the {{ models|length }} models ({{ models|join(", ") }}) that clear it.</li>
     <li>Climatology uses only seasons before the backtest (no lookahead).</li>
   </ul>
 </div>
@@ -82,7 +129,7 @@
 <script>
 const bss = {{ bss_chart|safe }};
 const rel = {{ rel_chart|safe }};
-const palette = ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0891b2", "#64748b"];
+const palette = ["#2563eb", "#9333ea", "#16a34a", "#dc2626", "#ea580c", "#0891b2", "#64748b"];
 const ink = getComputedStyle(document.documentElement).getPropertyValue("--muted");
 Chart.defaults.color = ink;
 
@@ -90,9 +137,8 @@ const ds = [];
 bss.series.forEach((s, i) => {
   const c = palette[i % palette.length];
   ds.push({ label: s.label, data: s.data, borderColor: c, backgroundColor: c, tension: 0.2,
-            borderWidth: i === 0 ? 3 : 1.5 });
-  // Shade the CI of the best method only. Overlapping bands are unreadable;
-  // every method's interval is in the scorecard table.
+            borderWidth: i === 0 ? 3 : 1.5, borderDash: s.label.includes("(v2)") ? [] : [6, 4] });
+  // Shade v2's CI only: overlapping bands are unreadable; every interval is in the scorecard.
   if (i === 0) {
     ds.push({ label: s.label + " hi", data: s.hi, borderWidth: 0, pointRadius: 0, fill: "+1",
               backgroundColor: c + "26" });
@@ -107,13 +153,14 @@ new Chart(document.getElementById("bss"), {
                             grid: { color: c => c.tick.value === 0 ? "#888" : "rgba(128,128,128,.15)" } } } }
 });
 
-const relSets = Object.entries(rel).filter(([l]) => ["1", "3", "5"].includes(l)).map(([lead, pts], i) => ({
-  label: lead + "d ahead", data: pts.map(p => ({ x: p.p_mean, y: p.obs_freq, n: p.n })),
-  borderColor: palette[i], backgroundColor: palette[i], showLine: true,
-  pointRadius: pts.map(p => Math.max(3, Math.min(14, Math.sqrt(p.n) / 3)))
+const relSets = rel.map((s, i) => ({
+  label: s.label, data: s.points.map(p => ({ x: p.p_mean, y: p.obs_freq, n: p.n })),
+  borderColor: s.dashed ? "#dc2626" : palette[i], backgroundColor: s.dashed ? "#dc2626" : palette[i],
+  showLine: true, borderDash: s.dashed ? [6, 4] : [],
+  pointRadius: s.points.map(p => Math.max(3, Math.min(14, Math.sqrt(p.n) / 3)))
 }));
 relSets.push({ label: "perfect", data: [{ x: 0, y: 0 }, { x: 1, y: 1 }], showLine: true,
-               borderDash: [5, 5], borderColor: "#888", pointRadius: 0 });
+               borderDash: [2, 4], borderColor: "#888", pointRadius: 0 });
 new Chart(document.getElementById("rel"), {
   type: "scatter", data: { datasets: relSets },
   options: { scales: { x: { min: 0, max: 1, title: { display: true, text: "forecast probability" } },

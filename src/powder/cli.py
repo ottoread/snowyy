@@ -34,8 +34,11 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("ingest-live", help="today's 7-day forecast from every model")
     sub.add_parser("check-alignment", help="test which day each sensor reading belongs to")
     sub.add_parser("score", help="backtest and print scores")
+    sub.add_parser("explain", help="fit v2 on all data and print what it learned")
     sub.add_parser("build-site", help="render the static site into site/")
-    sub.add_parser("update", help="daily job: latest obs + live forecast + score + site")
+    al = sub.add_parser("alert", help="send Discord powder-watch alerts for live forecasts")
+    al.add_argument("--dry-run", action="store_true", help="print alerts without sending")
+    sub.add_parser("update", help="daily job: latest data, site, and alerts if configured")
 
     args = p.parse_args(argv)
     logging.basicConfig(
@@ -64,17 +67,44 @@ def main(argv: list[str] | None = None) -> None:
         from powder import scoring
 
         print(scoring.text_summary(scoring.run_backtest(con, cfg)))
+    elif args.cmd == "explain":
+        from powder import model, scoring
+
+        wide = scoring.training_table(con, cfg)
+        fitted = model.fit(wide, cfg)
+        print(f"Trained on {len(wide)} rows, {int(wide['outcome'].sum())} powder days.")
+        print("Standardised coefficients (log-odds change per 1 std of each input):")
+        print(fitted.coefficients().to_string(index=False, float_format="{:+.3f}".format))
     elif args.cmd == "build-site":
         from powder import site
 
         print(f"Wrote {site.build(con, cfg)}")
+    elif args.cmd == "alert":
+        _alert(con, cfg, dry_run=args.dry_run)
     elif args.cmd == "update":
-        from powder import site
+        from powder import alerts, site
 
         ingest.backfill_observations(con, cfg, date.today() - timedelta(days=14), date.today())
         ingest.backfill_forecasts(con, cfg, date.today() - timedelta(days=10), yesterday)
         ingest.ingest_live(con, cfg)
         print(f"Wrote {site.build(con, cfg)}")
+        _alert(con, cfg, dry_run=alerts.webhook_from_env() is None)
+
+
+def _alert(con, cfg, dry_run: bool) -> None:
+    from powder import alerts, live
+
+    pending = alerts.pending(con, cfg, live.live_probabilities(con, cfg))
+    webhook = alerts.webhook_from_env()
+    if not pending:
+        print("No new powder alerts.")
+    elif dry_run or webhook is None:
+        if webhook is None and not dry_run:
+            print(f"{alerts.WEBHOOK_ENV} is not set; showing alerts instead of sending.")
+        for a in pending:
+            print(a.message(), end="\n\n")
+    else:
+        print(f"Sent {alerts.send(con, pending, webhook)} alert(s) to Discord.")
 
 
 if __name__ == "__main__":

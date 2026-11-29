@@ -72,3 +72,78 @@ forecasts couldn't be graded honestly. Revisit if a station is found.
 **Why:** Storms last several days and hit several resorts at once, so days aren't
 independent. Resampling single days would make the intervals far too narrow. Resampling
 whole weeks (all resorts together) keeps that correlation.
+
+---
+
+# v2
+
+## D10: One pooled logistic regression as the main model
+**Chosen:** A single L2-regularised logistic regression shared by all resorts and lead times.
+Inputs: √snowfall from each weather model, their mean and spread, the vote, lead time,
+lead × mean, logit(climatology), and one-hot resort.
+**Considered:** Calibrated vote (too little information), gradient boosting (flexible, but
+~130 powder days per lead is little data), Bayesian hierarchical logistic (best way to share
+data across resorts, but a steeper learning curve; a good v3 candidate).
+**Why:** Open-Meteo's archive only starts in late 2024, so we have ~2 seasons. Separate
+models per resort or lead would each see a handful of events. Pooling shares strength;
+resort and lead are still inputs. Every coefficient can be explained.
+**√snowfall:** compresses big storms, so a single 30" outlier doesn't dominate the fit.
+**Result (walk-forward, Jan 2025 onward):** BSS 0.48 / 0.49 / 0.41 / 0.40 / 0.33 at 1–5
+days, against 0.41 / 0.32 / 0.28 / 0.22 / 0.23 for the vote. **v2 at 4 days ahead ≈ v1 at 1
+day.** Gradient boosting scored about the same (0.49 / 0.45 / 0.41 / 0.36 / 0.34), so its
+extra complexity buys nothing yet.
+
+## D11: Walk-forward evaluation, and baselines graded on the same rows
+**Chosen:** Expanding window, one month at a time: train on every day before month M,
+predict M. The first test month is Jan 2025 (training data: Nov 15 – Dec 31 2024).
+With v2 on, *every* method, baselines included, is scored only on test months.
+**Why:** A random train/test split would let the model learn from storms that come later
+than the ones it's tested on, which is lookahead. Scoring baselines on different rows from
+v2 would make the comparison unfair. The test `test_walk_forward_never_trains_on_the_future`
+enforces this.
+
+## D12: Regularisation chosen by week-grouped CV, scored with Brier
+**Chosen:** `LogisticRegressionCV` over C ∈ [0.001, 10], GroupKFold by ISO week, Brier scoring.
+**Why:** Day-level folds would put Tuesday of a storm in training and Wednesday in
+validation, which leaks. Choosing C by Brier optimises the metric we report. CV picks
+C ≈ 0.03 (strong shrinkage), as you'd expect with this much data.
+
+## D13: Alert threshold 0.3, lead ≥ 1, de-duplicated
+**Chosen:** Alert when P(powder) ≥ 0.3, only for tomorrow onwards. Each resort/day alerts once,
+and again only if the probability rises ≥ 15 points.
+**Why (walk-forward, leads 1–2):**
+
+| Threshold | Powder days caught | Alerts correct | Alerts per resort per season |
+|---|---|---|---|
+| 0.2 | 85% | 56% | ~15 |
+| **0.3** | **~76%** | **~67%** | **~11** |
+| 0.4 | ~58% | ~72% | ~8 |
+| 0.5 | ~37% | ~77% | ~5 |
+
+0.5 sounds natural but misses two-thirds of powder days, because calibrated
+probabilities rarely go that high. Alerts are labelled "powder watch" with the actual
+percentage, so 30% is never presented as a promise. Same-day alerts arrive after the snow
+has started, so they're skipped. A send is only recorded after Discord accepts it, so a
+failed post is retried the next day.
+
+## D14: Is the gain real? Paired week-block bootstrap
+**Chosen:** Resample whole weeks; compute BSS(v2) − BSS(vote) on the *same* resample.
+**Result:** 90% intervals exclude 0 at every lead (lead 1: +0.07 [+0.007, +0.13]; leads 2–5:
++0.10 to +0.19, all clearly positive).
+**Why paired:** Both methods face the same storms. An unpaired comparison of two separate
+CIs would count the shared luck twice and could miss a real difference.
+
+## D15: What the model learned (and caveats)
+- ECMWF gets the biggest weight despite the *worst* yes/no score in v1: its amounts carry the
+  most information, but it runs low, so it rarely crossed 6". The regression corrects that.
+- Snowbird gets a positive resort offset: light Utah snow means more inches of snow per inch
+  of water, so the fixed 7:1 conversion undercounts there.
+- Longer lead time *raises* the probability for the same forecast inches. Models forecast less
+  snow further out (GFS bias −0.69"/day at 5 days ahead), so a small long-range forecast means
+  more than it looks.
+- The vote's coefficient is negative only because it overlaps with the amount inputs.
+  Coefficients of correlated inputs should be read together.
+- Slight overconfidence above ~80% (reliability chart). There are few such cases. Watch it
+  as the data grows.
+- Today (lead 0) and day 6 are clamped to leads 1 and 5 for live forecasts rather than
+  extrapolating.
